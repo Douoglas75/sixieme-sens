@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { createClient } from "@supabase/supabase-js";
 import express, { Request } from "express";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -113,6 +114,19 @@ function getUid(req: Request): string {
   return s.uid;
 }
 
+// CORS : uniquement pour l'app des boutiques (Capacitor), sans cookies
+const NATIVE_ORIGINS = ["https://localhost", "capacitor://localhost", "http://localhost"];
+app.use((req, res, next) => {
+  const o = req.headers.origin;
+  if (o && NATIVE_ORIGINS.includes(o)) {
+    res.setHeader("Access-Control-Allow-Origin", o);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
+    if (req.method === "OPTIONS") return res.sendStatus(204);
+  }
+  next();
+});
 app.use(express.json({ limit: "100kb" }));
 app.use(cookieParser());
 app.use(session({
@@ -412,6 +426,20 @@ ensureDataFile();
     const { lat, lon } = req.query;
     if (!lat || !lon) return res.status(400).json({ error: "Latitude et longitude requises" });
     res.json({ alerts: [], source: "unavailable" });
+  });
+
+  // Suppression de compte (exigée par Apple et Google) : supprime l'utilisateur et, en cascade, toutes ses données
+  app.delete("/api/account", async (req, res) => {
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!key) return res.status(503).json({ error: "not_configured" });
+    const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    if (!token) return res.status(401).json({ error: "unauthorized" });
+    const admin = createClient(process.env.SUPABASE_URL || "https://rgomrycxcknhdrznmzee.supabase.co", key, { auth: { persistSession: false } });
+    const { data, error } = await admin.auth.getUser(token);
+    if (error || !data.user) return res.status(401).json({ error: "unauthorized" });
+    const { error: delErr } = await admin.auth.admin.deleteUser(data.user.id);
+    if (delErr) return res.status(500).json({ error: "delete_failed" });
+    res.json({ ok: true });
   });
 
   // Vite middleware for development (Skip inside running Serverless instances on Vercel)

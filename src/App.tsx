@@ -1,12 +1,16 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { House, Shield, TrendingUp, Users, Settings as Cog } from 'lucide-react';
 import { Provider, useApp, Tab } from './store';
 import Welcome from './screens/Welcome';
 import Home from './screens/Home';
 import Focus from './screens/Shield';
-import Predict from './screens/Predict';
 import Social from './screens/Social';
 import Settings from './screens/Settings';
+import { LEGAL_ROUTES } from './legal/Legal';
+import { NewPassword } from './screens/AccountForm';
+
+// Les graphiques ne se chargent que quand on ouvre « Tendances » : l'app démarre plus vite
+const Predict = lazy(() => import('./screens/Predict'));
 
 const TABS: { id: Tab; label: string; Icon: any }[] = [
   { id: 'home', label: 'Accueil', Icon: House },
@@ -17,10 +21,11 @@ const TABS: { id: Tab; label: string; Icon: any }[] = [
 ];
 
 function Shell() {
-  const { state } = useApp();
+  const { state, recovery, endRecovery } = useApp();
   const [tab, setTab] = useState<Tab>('home');
+  if (recovery) return <NewPassword onDone={endRecovery} />;
   if (!state.onboarded) return <Welcome />;
-  const screen = { home: <Home goto={setTab} />, shield: <Focus />, predict: <Predict />, social: <Social />, settings: <Settings /> }[tab];
+  const screen = { home: <Home goto={setTab} />, shield: <Focus />, predict: <Suspense fallback={<p className="p-5 text-muted">Chargement…</p>}><Predict /></Suspense>, social: <Social />, settings: <Settings /> }[tab];
   return (
     <div className="mx-auto min-h-dvh w-full max-w-md pb-28" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
       <header className="flex items-center gap-2 px-5 pt-4">
@@ -53,5 +58,7 @@ function Shell() {
 }
 
 export default function App() {
+  const Page = LEGAL_ROUTES[location.pathname.replace(/\/+$/, '')];
+  if (Page) return <Page />;
   return <Provider><Shell /></Provider>;
 }

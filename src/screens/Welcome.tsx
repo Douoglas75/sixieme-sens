@@ -46,10 +46,6 @@ export default function Welcome() {
           <Smartphone className="text-violet-400" />
           <span><span className="block font-semibold">Commencer sur cet appareil</span><span className="text-sm text-muted">Sans compte. Tes données restent sur ce téléphone.</span></span>
         </button>
-        <button disabled={!ready || busy} onClick={google} className={`${PANEL} flex w-full items-center gap-4 p-4 text-left disabled:opacity-40`}>
-          <Globe className="text-blue-400" />
-          <span><span className="block font-semibold">{busy ? 'Connexion en cours…' : 'Se connecter avec Google'}</span><span className="text-sm text-muted">Agenda et activité Fit, en lecture seule.</span></span>
-        </button>
         <button onClick={() => update(demoState())} className={`${PANEL} flex w-full items-center gap-4 p-4 text-left`}>
           <Sparkles className="text-amber-300" />
           <span><span className="block font-semibold">Voir la démo</span><span className="text-sm text-muted">Explore avec des données fictives.</span></span>
@@ -58,7 +54,7 @@ export default function Welcome() {
       {err && <p role="alert" className="mt-3 text-sm text-red-300">{err}</p>}
       </>)}
       <p className="mt-8 text-center text-xs text-muted">
-        Tes check-ins sont enregistrés localement. Rien n'est vendu ni partagé.
+        Tes check-ins sont enregistrés localement. Rien n'est vendu ni partagé. En continuant, tu acceptes les <a href="/terms" className="underline">conditions</a> et la <a href="/privacy" className="underline">politique de confidentialité</a>.
       </p>
     </main>
   );

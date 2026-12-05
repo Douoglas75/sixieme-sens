@@ -3,28 +3,42 @@ import { Play, Pause, RotateCcw, Moon } from 'lucide-react';
 import { useApp, isoDay } from '../store';
 import { Title, PANEL, Toggle } from '../ui';
 
+// L'état du minuteur vit hors du composant : il continue si tu changes d'onglet ou verrouilles l'écran
+const T = { endAt: 0, minutes: 25 };
+const remaining = () => Math.max(0, Math.ceil((T.endAt - Date.now()) / 1000));
+
 export default function Focus() {
   const { state, update } = useApp();
-  const [minutes, setMinutes] = useState(25);
-  const [left, setLeft] = useState(25 * 60);
-  const [run, setRun] = useState(false);
+  const [minutes, setMinutes] = useState(T.minutes);
+  const [left, setLeft] = useState(() => (T.endAt ? remaining() : T.minutes * 60));
+  const [run, setRun] = useState(() => T.endAt > Date.now());
 
+  const finish = () => {
+    const m = T.minutes;
+    T.endAt = 0;
+    setRun(false); setLeft(m * 60);
+    navigator.vibrate?.([200, 100, 200]);
+    update((s) => {
+      const t = isoDay();
+      return { focus: { date: t, minutes: (s.focus.date === t ? s.focus.minutes : 0) + m } };
+    });
+  };
+
+  useEffect(() => { if (T.endAt && T.endAt <= Date.now()) finish(); }, []);
   useEffect(() => {
     if (!run) return;
-    const t = setInterval(() => setLeft((l) => l - 1), 1000);
+    const t = setInterval(() => {
+      const l = remaining();
+      if (l <= 0 && T.endAt) { clearInterval(t); finish(); } else setLeft(l);
+    }, 500);
     return () => clearInterval(t);
   }, [run]);
 
-  useEffect(() => {
-    if (left > 0) return;
-    setRun(false); setLeft(minutes * 60);
-    navigator.vibrate?.([200, 100, 200]);
-    const t = isoDay();
-    const prev = state.focus.date === t ? state.focus.minutes : 0;
-    update({ focus: { date: t, minutes: prev + minutes } });
-  }, [left]);
+  const start = () => { T.endAt = Date.now() + left * 1000; setRun(true); };
+  const pause = () => { setLeft(remaining()); T.endAt = 0; setRun(false); };
+  const pick = (m: number) => { T.minutes = m; T.endAt = 0; setMinutes(m); setLeft(m * 60); setRun(false); };
+  const reset = () => { T.endAt = 0; setRun(false); setLeft(minutes * 60); };
 
-  const pick = (m: number) => { setMinutes(m); setLeft(m * 60); setRun(false); };
   const mm = String(Math.floor(left / 60)).padStart(2, '0'), ss = String(left % 60).padStart(2, '0');
   const today = state.focus.date === isoDay() ? state.focus.minutes : 0;
 
@@ -32,7 +46,7 @@ export default function Focus() {
     <>
       <Title sub="Des sessions courtes pour protéger ton attention.">Bouclier</Title>
       <section className={`${PANEL} mx-5 p-6 text-center`}>
-        <div className="font-mono text-6xl font-bold tabular-nums" aria-live="off">{mm}:{ss}</div>
+        <div className="font-mono text-6xl font-bold tabular-nums">{mm}:{ss}</div>
         <div className="mt-4 flex justify-center gap-2" role="group" aria-label="Durée">
           {[15, 25, 45].map((m) => (
             <button key={m} onClick={() => pick(m)} aria-pressed={minutes === m}
@@ -40,8 +54,8 @@ export default function Focus() {
           ))}
         </div>
         <div className="mt-5 flex items-center justify-center gap-4">
-          <button onClick={() => { setRun(false); setLeft(minutes * 60); }} aria-label="Réinitialiser" className="grid h-12 w-12 place-items-center rounded-full border border-line"><RotateCcw size={18} /></button>
-          <button onClick={() => setRun(!run)} aria-label={run ? 'Pause' : 'Démarrer'} className="grid h-16 w-16 place-items-center rounded-full bg-emerald-500 text-ink">
+          <button onClick={reset} aria-label="Réinitialiser" className="grid h-12 w-12 place-items-center rounded-full border border-line"><RotateCcw size={18} /></button>
+          <button onClick={run ? pause : start} aria-label={run ? 'Pause' : 'Démarrer'} className="grid h-16 w-16 place-items-center rounded-full bg-emerald-500 text-ink">
             {run ? <Pause /> : <Play />}
           </button>
         </div>

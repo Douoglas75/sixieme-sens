@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Footprints, CloudSun, X } from 'lucide-react';
-import { DOMAINS, Scores, Tab, useApp, useApps, latest, average, insights, isoDay } from '../store';
+import { DOMAINS, Scores, Tab, useApp, useApps, latest, average, insights, isoDay, fmtDay, streak } from '../store';
 import { Hexagon, PANEL, Button, Empty } from '../ui';
 import { shareScore } from '../share';
+import { api } from '../api';
 import { dayTips, Wx } from '../day';
 
 function CheckInSheet({ onClose }: { onClose: () => void }) {
   const { state, update } = useApp();
   const last = latest(state);
+  const st = streak(state.checkins);
   const [v, setV] = useState<Scores>(last ? { ...last.scores } : { sante: 5, finance: 5, social: 5, cognitif: 5, carriere: 5, admin: 5 });
   const save = () => {
     const t = isoDay();
@@ -40,7 +42,7 @@ function CheckInSheet({ onClose }: { onClose: () => void }) {
 export default function Home({ goto }: { goto: (t: Tab) => void }) {
   const { state } = useApp();
   const { apps } = useApps();
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState(() => state.mode !== 'demo' && state.checkins.length === 0);
   const [steps, setSteps] = useState<number | null>(null);
   const [wx, setWx] = useState<Wx | null>(null);
   const [wxMsg, setWxMsg] = useState('');
@@ -53,7 +55,7 @@ export default function Home({ goto }: { goto: (t: Tab) => void }) {
 
   useEffect(() => {
     if (!apps.google) return;
-    fetch('/api/data/google/fit').then((r) => (r.ok ? r.json() : null)).then((j) => j && setSteps(j.steps)).catch(() => {});
+    fetch(api('/api/data/google/fit')).then((r) => (r.ok ? r.json() : null)).then((j) => j && setSteps(j.steps)).catch(() => {});
   }, [apps.google]);
 
   const loadWeather = () => {
@@ -62,7 +64,7 @@ export default function Home({ goto }: { goto: (t: Tab) => void }) {
     navigator.geolocation.getCurrentPosition(
       async (p) => {
         try {
-          const r = await fetch(`/api/data/weather?lat=${p.coords.latitude}&lon=${p.coords.longitude}`);
+          const r = await fetch(api(`/api/data/weather?lat=${p.coords.latitude}&lon=${p.coords.longitude}`));
           if (!r.ok) return setWxMsg("La météo n'est pas encore configurée sur le serveur.");
           const j = await r.json();
           setWx({ t: Math.round(j.main.temp), d: j.weather?.[0]?.description || '', city: j.name || '', kind: j.weather?.[0]?.main || '' });
@@ -90,6 +92,7 @@ export default function Home({ goto }: { goto: (t: Tab) => void }) {
       <div className="px-5 pt-5">
         <h1 className="text-2xl font-extrabold tracking-tight">Bonjour {state.name}</h1>
         <p className="text-sm capitalize text-muted">{date}</p>
+        {st >= 2 && <p className="mt-2 inline-block rounded-full bg-amber-400/15 px-3 py-1 text-sm font-semibold text-amber-200">🔥 {st} jours de suite</p>}
       </div>
 
 
@@ -117,12 +120,12 @@ export default function Home({ goto }: { goto: (t: Tab) => void }) {
           {last ? (
             <>
               <div className="text-5xl font-extrabold tracking-tight">{average(last.scores).toFixed(1)}<span className="text-lg font-semibold text-muted"> / 10</span></div>
-              <p className="text-sm text-muted">Ton score de vie{done ? " aujourd'hui" : ` au ${new Date(last.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`}</p>
+              <p className="text-sm text-muted">Ton score de vie{done ? " aujourd'hui" : ` au ${fmtDay(last.date, { day: 'numeric', month: 'long' })}`}</p>
             </>
           ) : <p className="text-sm text-muted">Ton hexagone se dessine après ton premier check-in.</p>}
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Button onClick={() => setSheet(true)}>{done ? 'Modifier mon check-in' : 'Faire mon check-in'}</Button>
-            {last && <Button kind="ghost" onClick={async () => { const r = await shareScore(last.scores); setShareMsg(r === 'downloaded' ? 'Image enregistrée sur ton appareil.' : ''); }}>Partager mon score</Button>}
+            {last && <Button kind="ghost" onClick={async () => { const r = await shareScore(last.scores, st); setShareMsg(r === 'downloaded' ? 'Image enregistrée sur ton appareil.' : ''); }}>Partager mon score</Button>}
           </div>
           {shareMsg && <p role="status" className="mt-2 text-xs text-muted">{shareMsg}</p>}
         </div>

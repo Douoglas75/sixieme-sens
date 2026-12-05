@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { sb, pullCloud, pushCloud, wipeCloud, Cloud } from './cloud';
+import { api } from './api';
 
 export const DOMAINS = [
   { id: 'sante', label: 'Santé', emoji: '🏥', color: '#34d399' },
@@ -24,6 +25,7 @@ export interface State {
   contacts: Contact[];
   nightMode: boolean;
   focus: { date: string; minutes: number };
+  reminder: { on: boolean; time: string };
 }
 
 const KEY = '6s_v3';
@@ -33,9 +35,12 @@ export const isoDay = (d = new Date()) =>
 export const daysSince = (day: string) =>
   Math.max(0, Math.round((new Date(isoDay()).getTime() - new Date(day).getTime()) / 864e5));
 
+// Affiche une date AAAA-MM-JJ sans décalage de fuseau horaire (bug des dates la veille)
+export const fmtDay = (d: string, o: Intl.DateTimeFormatOptions) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', o);
+
 const empty = (): State => ({
   onboarded: false, mode: 'local', name: '', checkins: [], contacts: [],
-  nightMode: false, focus: { date: isoDay(), minutes: 0 },
+  nightMode: false, focus: { date: isoDay(), minutes: 0 }, reminder: { on: false, time: '19:00' },
 });
 
 export function demoState(): State {
@@ -56,6 +61,29 @@ export function demoState(): State {
       { id: 'd3', name: 'Émilie', relation: 'Collègue', lastContact: back(1) },
     ],
   };
+}
+
+// Nombre de jours de check-in d'affilée (aujourd'hui compte s'il est fait, sinon on part d'hier)
+export function streak(cs: CheckIn[]): number {
+  const days = new Set(cs.map((c) => c.date));
+  const d = new Date();
+  if (!days.has(isoDay(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (days.has(isoDay(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+
+// Bilan des 7 derniers jours comparé aux 7 jours d'avant (au moins 3 check-ins)
+export function weekly(cs: CheckIn[]) {
+  const range = (a: number, b: number) => cs.filter((c) => { const d = daysSince(c.date); return d >= a && d <= b; });
+  const cur = range(0, 6), prev = range(7, 13);
+  if (cur.length < 3) return null;
+  const avg = (l: CheckIn[], id: DomainId) => l.reduce((x, c) => x + c.scores[id], 0) / l.length;
+  const rows = DOMAINS.map((d) => ({ d, v: avg(cur, d.id) }));
+  const total = rows.reduce((x, r) => x + r.v, 0) / rows.length;
+  const prevTotal = prev.length ? DOMAINS.reduce((x, d) => x + avg(prev, d.id), 0) / DOMAINS.length : null;
+  const sorted = [...rows].sort((a, b) => b.v - a.v);
+  return { n: cur.length, total, prevTotal, best: sorted[0], worst: sorted[sorted.length - 1] };
 }
 
 export const latest = (s: State) => s.checkins[s.checkins.length - 1];
@@ -85,8 +113,9 @@ export function insights(s: State): Insight[] {
 export type SyncState = 'idle' | 'syncing' | 'ok' | 'error';
 export interface Account { id: string; email: string }
 interface Ctx {
-  state: State; update: (p: Partial<State>) => void; reset: () => void;
-  account: Account | null; sync: SyncState; logout: () => Promise<void>; wipeAll: () => Promise<void>;
+  state: State; update: (p: Partial<State> | ((s: State) => Partial<State>)) => void; reset: () => void;
+  recovery: boolean; endRecovery: () => void;
+  account: Account | null; sync: SyncState; logout: () => Promise<void>; wipeAll: () => Promise<'deleted' | 'partial' | 'local'>;
 }
 const AppCtx = createContext<Ctx>(null as any);
 export const useApp = () => useContext(AppCtx);
@@ -121,6 +150,7 @@ export function Provider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [sync, setSync] = useState<SyncState>('idle');
   const [ready, setReady] = useState(false);
+  const [recovery, setRecovery] = useState(false);
   const synced = useRef(false);
 
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} }, [state]);
@@ -129,7 +159,8 @@ export function Provider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const toAcc = (u: any): Account | null => (u ? { id: u.id, email: u.email || '' } : null);
     sb.auth.getSession().then(({ data }) => setAccount(toAcc(data.session?.user)));
-    const { data } = sb.auth.onAuthStateChange((_e, session) => {
+    const { data } = sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
       const a = toAcc(session?.user);
       setAccount(a);
       if (!a) { synced.current = false; setReady(false); setSync('idle'); }
@@ -157,23 +188,35 @@ export function Provider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [state, account, ready]);
 
-  const update = (p: Partial<State>) => setState((s) => ({ ...s, ...p }));
+  const update = (p: Partial<State> | ((s: State) => Partial<State>)) =>
+    setState((s) => ({ ...s, ...(typeof p === 'function' ? p(s) : p) }));
   const reset = () => { try { localStorage.removeItem(KEY); } catch {} setState(empty()); };
   const logout = async () => { setReady(false); await sb.auth.signOut(); reset(); };
-  const wipeAll = async () => {
+  // Supprime le compte (serveur) ; si le serveur n'est pas prêt, efface au moins toutes les données
+  const wipeAll = async (): Promise<'deleted' | 'partial' | 'local'> => {
     setReady(false);
-    if (account) { try { await wipeCloud(account.id); } catch {} await sb.auth.signOut(); }
+    let res: 'deleted' | 'partial' | 'local' = 'local';
+    if (account) {
+      res = 'partial';
+      try {
+        const { data } = await sb.auth.getSession();
+        const r = await fetch(api('/api/account'), { method: 'DELETE', headers: { Authorization: `Bearer ${data.session?.access_token}` } });
+        if (r.ok) res = 'deleted'; else await wipeCloud(account.id);
+      } catch { try { await wipeCloud(account.id); } catch {} }
+      try { await sb.auth.signOut(); } catch {}
+    }
     reset();
+    return res;
   };
 
-  return <AppCtx.Provider value={{ state, update, reset, account, sync, logout, wipeAll }}>{children}</AppCtx.Provider>;
+  return <AppCtx.Provider value={{ state, update, reset, account, sync, logout, wipeAll, recovery, endRecovery: () => setRecovery(false) }}>{children}</AppCtx.Provider>;
 }
 
 export interface AppsStatus { google: boolean; spotify: boolean; weather: boolean; plaid: boolean }
 export function useApps() {
   const [apps, setApps] = useState<AppsStatus>({ google: false, spotify: false, weather: false, plaid: false });
   const refresh = () =>
-    fetch('/api/apps/status').then((r) => r.json()).then(setApps).catch(() => {});
+    fetch(api('/api/apps/status')).then((r) => r.json()).then(setApps).catch(() => {});
   useEffect(() => { refresh(); }, []);
   return { apps, refresh };
 }
@@ -182,7 +225,7 @@ export function useApps() {
 export function connectGoogle(): Promise<boolean> {
   return new Promise(async (resolve) => {
     try {
-      const r = await fetch('/api/auth/google/url');
+      const r = await fetch(api('/api/auth/google/url'));
       const { url } = await r.json();
       const w = window.open(url, '6s-google', 'width=500,height=650');
       if (!w) return resolve(false);
@@ -194,7 +237,7 @@ export function connectGoogle(): Promise<boolean> {
       const timer = setInterval(() => {
         if (w.closed) {
           cleanup();
-          fetch('/api/apps/status').then((r) => r.json()).then((s) => resolve(!!s.google)).catch(() => resolve(false));
+          fetch(api('/api/apps/status')).then((r) => r.json()).then((s) => resolve(!!s.google)).catch(() => resolve(false));
         }
       }, 800);
       const cleanup = () => { window.removeEventListener('message', onMsg); clearInterval(timer); };

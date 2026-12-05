@@ -1,7 +1,7 @@
 import { DOMAINS, Scores, average } from './store';
 
 // Dessine la carte de partage (1080x1350) et renvoie une image PNG
-async function makeCard(scores: Scores): Promise<Blob> {
+async function makeCard(scores: Scores, streakDays = 0): Promise<Blob> {
   try { await document.fonts.load('800 100px Inter'); } catch {}
   const W = 1080, H = 1350;
   const cv = document.createElement('canvas');
@@ -18,13 +18,14 @@ async function makeCard(scores: Scores): Promise<Blob> {
 
   c.textAlign = 'center';
   c.fillStyle = '#c4b5fd'; c.font = font(600, 40);
-  c.fillText('MON SCORE DE VIE AUJOURD\'HUI', W / 2, 130);
+  c.fillText('MON SCORE DE VIE AUJOURD\'HUI', W / 2, 110);
   c.fillStyle = '#fff'; c.font = font(800, 190);
-  c.fillText(average(scores).toFixed(1), W / 2 - 40, 330);
+  c.fillText(average(scores).toFixed(1), W / 2 - 40, 350);
   c.fillStyle = '#9a9ac4'; c.font = font(600, 56);
-  c.fillText('/ 10', W / 2 + 190, 330);
+  c.fillText('/ 10', W / 2 + 190, 350);
+  if (streakDays >= 2) { c.fillStyle = '#fbbf24'; c.font = font(700, 42); c.fillText(`🔥 ${streakDays} jours de suite`, W / 2, 168); }
 
-  const cx = W / 2, cy = 760, R = 290;
+  const cx = W / 2, cy = 740, R = 250;
   const pt = (i: number, r: number): [number, number] => {
     const a = (Math.PI * 2 * i) / 6 - Math.PI / 2;
     return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
@@ -61,10 +62,10 @@ async function makeCard(scores: Scores): Promise<Blob> {
   return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error('image'))), 'image/png'));
 }
 
-export async function shareScore(scores: Scores): Promise<'shared' | 'downloaded' | 'cancelled'> {
-  const blob = await makeCard(scores);
+export async function shareScore(scores: Scores, streakDays = 0): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const blob = await makeCard(scores, streakDays);
   const file = new File([blob], 'mon-hexagone.png', { type: 'image/png' });
-  const text = `Mon score de vie aujourd'hui : ${average(scores).toFixed(1)}/10. Calcule le tien sur ${location.origin}`;
+  const text = `Mon score de vie aujourd'hui : ${average(scores).toFixed(1)}/10.${streakDays >= 2 ? ` 🔥 ${streakDays} jours de suite.` : ''} Calcule le tien sur ${location.origin}`;
   try {
     if ((navigator as any).canShare?.({ files: [file] })) {
       await navigator.share({ files: [file], text });

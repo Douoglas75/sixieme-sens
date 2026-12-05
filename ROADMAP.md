@@ -23,15 +23,19 @@ Coût : 🟢 léger · 🟡 moyen · 🔴 lourd (à garder pour la fin)
 - [ ] Reste : sessions en mémoire et /tmp = non persistants sur Vercel → Supabase (phase 2)
 - [ ] Reste : jetons OAuth à chiffrer en base, limitation de débit, validation des entrées
 
-## Phase 1 — Interface (front) 🟡
-- [ ] Récupérer ou reconstruire src/ (main, App, composants)
-- [ ] 6 domaines : ajout de FINANCE (score global sur 6)
-- [ ] Largeur max mobile-first, suppression de « System Architecture », radar social recentré
-- [ ] États vides utiles (onboarding) à la place des fausses données « Sarah »
-- [ ] Nom unique : « Sixième Sens »
+## Phase 1 — Interface (front) 🟡 (livrée, à tester)
+- [x] src/ reconstruit (main, App, store, ui, 6 écrans)
+- [x] 6 domaines avec Finance, hexagone des six sens, score global sur 6
+- [x] Plus de fausses données : check-in quotidien, états vides, démo clairement signalée
+- [x] Mise en page mobile (largeur max), « System Architecture » retiré, radar social recentré
+- [x] Nom unique « Sixième Sens », affirmations de sécurité fausses retirées
+- [ ] À tester : `npm install && npm run lint && npm run build`, puis déploiement Vercel
+- [ ] Mettre icon-192.png et icon-512.png dans le dossier public/
+- [ ] Reste : analyse de liens (Gemini), anti-scroll natif, Ghost-Admin (domaine administratif)
 
 ## Phase 2 — Données & backend 🟡
-- [ ] Supabase : tables profils, scores, alertes, appareils (RLS activée)
+- [x] Supabase : projet « sixieme-sens » (Paris, gratuit) créé, tables profils/checkins/contacts/focus + RLS, 0 alerte de sécurité
+- [ ] Brancher l'app : connexion par e-mail, synchronisation des check-ins et des proches, import des données locales
 - [ ] Auth : Google + compte local
 - [ ] API Express : /api/health, /api/user, /api/data
 - [ ] Sécurité : un seul système de PIN (React), chiffrement local réel, retirer l'affichage « AES-256 ACTIF » tant que ce n'est pas vrai
@@ -40,11 +44,32 @@ Coût : 🟢 léger · 🟡 moyen · 🔴 lourd (à garder pour la fin)
 - [ ] Météo (Open-Meteo, gratuit, sans clé)
 - [ ] Google Maps / trafic : trajets du jour, alerte de départ
 - [ ] Google Fit + Agenda : fatigue, surcharge, rappels
+- [x] Résumé de ta journée : météo + conseils simples selon l'hexagone (accueil)
 - [ ] Gemini côté serveur : prédictions et analyseur de liens
 - [ ] Finance : Plaid (budget, échéances)
 
 ## Phase 4 — Viralité & lancement 🔴
-- [ ] Carte « Score de vie » partageable (image)
+- [x] Carte « Score de vie » partageable (image) : bouton sur l'accueil, partage natif Android/iPhone
 - [ ] Parrainage, notifications push
 - [ ] RGPD : export, suppression, charte réelle
 - [ ] Tests, déploiement Vercel, phase bêta
+
+## Conformité et boutiques 🟡 (livrée, à finaliser)
+- [x] Pages publiques : /privacy, /terms, /legal, /delete-account (brouillons à faire relire)
+- [x] Consentement explicite à l'inscription (horodaté), âge minimum 15 ans
+- [x] Suppression de compte réelle (serveur) : nécessite SUPABASE_SERVICE_ROLE_KEY sur Vercel
+- [x] Serveur déplacé à Paris (cdg1)
+- [x] Préparation Capacitor : config, appels API absolus, CORS, rappel quotidien en notification locale
+- [x] PUBLISHER (particulier) et CONTACT renseignés dans src/legal/Legal.tsx
+- [ ] Emballer et publier : voir STORES.md
+
+## Passe de correction (5 déc. 2026) 🟢
+- [x] Dates décalées d'un jour (fuseau horaire) corrigées
+- [x] Minuteur de focus : survit au changement d'onglet et à l'écran verrouillé
+- [x] Carte Google cachée tant que non configurée
+- [x] Mot de passe oublié + nouveau mot de passe
+- [x] Check-in proposé dès le premier lancement
+- [x] Tendances chargées à la demande (démarrage plus rapide)
+- [x] Écran de secours en cas de plantage, aperçu du lien au partage
+- [ ] Reste : Google (agenda), trafic/Maps, analyse de liens, publication boutiques
+- [x] Série de jours de check-in (🔥), bilan de la semaine, carte de partage corrigée (texte qui se chevauchait en bas)
